@@ -12,7 +12,8 @@ class DigitalArchiveService(BaseModuleService):
     ENTITY = "数字化"
     OPERATION_TERM = "提交归档"
     ACTION_HOLD = None
-    LIST_FIELDS = ["源文件", "格式转换", "分辨率", "归档日期", "登记编号", "负责人", "生效版本", "备注说明"]
+    LIST_FIELDS = ["源文件", "格式转换", "分辨率", "归档日期", "选用单号", "索引编号",
+                   "登记编号", "负责人", "生效版本", "备注说明"]
     REQUIRED_FIELDS = ["源文件", "格式转换", "分辨率"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"提交归档": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}

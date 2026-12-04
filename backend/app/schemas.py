@@ -29,3 +29,15 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+
+
+class CorrectIndexPayload(BaseModel):
+    """档案员更正文献条目索引号。"""
+
+    new_index: str
+
+
+class EligibilityPayload(BaseModel):
+    """档案员调整底本使用资格（可用/停用）。"""
+
+    eligibility: str

@@ -11,11 +11,12 @@
 .
 ├── frontend/                 Vue 3 + Vite + TypeScript 前端
 │   ├── src/views/WorkbenchView.vue|tsx  全部模块共享工作台
-│   ├── src/data/modules.ts              18个业务模块配置
+│   ├── src/data/modules.ts              19个业务模块配置
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/business.py  跨模块接口（同题文献检索/选用单/索引更正/资格调整）
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
@@ -65,6 +66,7 @@ npm run dev
 | 文创开发 | `product_dev` | 产品档案 | 产品名称、融入技艺、设计稿号 |
 | 民俗节庆 | `festival` | 节庆安排 | 节庆名称、举办地点、时间安排 |
 | 数字档案 | `digital_archive` | 数字化 | 源文件、格式转换、分辨率 |
+| 底本选用 | `source_selection` | 底本选用单 | 文献标题、索引编号、文献类型 |
 | 合作交流 | `cooperation` | 合作协议 | 合作方、合作内容、签署日期 |
 | 知识产权 | `rights` | 产权登记 | 权利类型、登记号、权利人 |
 | 年度报告 | `annual_report` | 年报档案 | 报告年度、完成事项、资金使用 |
@@ -75,3 +77,12 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 底本选用流程
+
+数字档案登记源文件前，数字化人员先在「底本选用」登记底本选用单：
+
+1. `GET /api/business/document-candidates?title=…` 检索同题文献，命中条目按各自索引编号分列，只有已编目（已确认）的底本可选用。
+2. `POST /api/business/selection-slips` 登记选用单，绑定具体文献条目并留存当时的索引号快照；档案员事后更正索引号，已提交的选用记录也不会被静默归到另一件。
+3. 选用单执行「送出转换」消耗有资格的单据并登记数字档案；未收到响应时用 `GET /api/business/selection-slips/{选用单号}/conversion` 核实是否已启动，重试不会为另一个索引创建副本。
+4. 档案员经 `POST /api/business/documentation/{id}/correct-index` 更正索引号、`POST /api/business/documentation/{id}/eligibility` 调整使用资格时，系统核对选用单产生的在途引用，受影响的留作「待重新核对」；资格已失效的选用单需人工「重新核对」后才能再次送出。

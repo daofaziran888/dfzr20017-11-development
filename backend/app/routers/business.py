@@ -1,12 +1,13 @@
 """跨模块业务接口：提供模块间关联查询和工作流数据。"""
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Query
 
 from app.business import (
     aggregate_annual_data,
     calculate_funding_priority,
     count_master_trainings,
+    find_document_candidates,
     get_endangerment_level,
     get_inheritor_names,
     get_heritage_item_names,
@@ -15,8 +16,24 @@ from app.business import (
     get_workshop_names,
     get_document_titles,
 )
+from app.schemas import ActionResult, CorrectIndexPayload, EligibilityPayload, EntryPayload
+from app.services import service_for
+from app.services.documentation import DocumentationService
+from app.services.source_selection import SourceSelectionService
 
 router = APIRouter(prefix="/api/business", tags=["跨模块业务"])
+
+
+def _documentation_service() -> DocumentationService:
+    service = service_for("documentation")
+    assert isinstance(service, DocumentationService)
+    return service
+
+
+def _selection_service() -> SourceSelectionService:
+    service = service_for("source_selection")
+    assert isinstance(service, SourceSelectionService)
+    return service
 
 
 @router.get("/heritage-items")
@@ -41,6 +58,47 @@ def list_workshops() -> list[str]:
 def list_document_titles() -> list[str]:
     """已确认文献档案标题列表。"""
     return get_document_titles()
+
+
+# ---- 底本选用 ----
+
+@router.get("/document-candidates")
+def list_document_candidates(
+    title: str = Query(default=""),
+    doc_type: str | None = Query(default=None),
+) -> list[dict]:
+    """同题文献检索：命中条目按各自索引编号分列，只有已编目的可选用。"""
+    return find_document_candidates(title, doc_type)
+
+
+@router.post("/selection-slips", response_model=ActionResult)
+def create_selection_slip(payload: EntryPayload) -> ActionResult:
+    """登记底本选用单：绑定具体文献条目并留存当时的索引号快照。"""
+    entry, message = _selection_service().create_slip(payload.values)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+@router.get("/selection-slips/{slip_no}/conversion")
+def selection_slip_conversion(slip_no: str) -> dict:
+    """按选用单号核实格式转换是否已启动，供未收到响应时查证。"""
+    info = _selection_service().conversion_status(slip_no)
+    if info is None:
+        raise HTTPException(status_code=404, detail=f"底本选用单 {slip_no} 不存在")
+    return info
+
+
+@router.post("/documentation/{doc_id}/correct-index", response_model=ActionResult)
+def correct_document_index(doc_id: int, payload: CorrectIndexPayload) -> ActionResult:
+    """更正文献条目索引号；在途选用单保留原快照并留作待重新核对。"""
+    entry, message = _documentation_service().correct_index(doc_id, payload.new_index)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+@router.post("/documentation/{doc_id}/eligibility", response_model=ActionResult)
+def adjust_document_eligibility(doc_id: int, payload: EligibilityPayload) -> ActionResult:
+    """调整底本使用资格；核对选用单在途引用后再生效。"""
+    entry, message = _documentation_service().set_eligibility(doc_id, payload.eligibility)
+    return ActionResult(ok=entry is not None, message=message, entry=entry)
 
 
 @router.get("/funding-priority")

@@ -194,3 +194,88 @@ def test_heritage_skill_training_flow(client):
         "values": {"师傅姓名": "李秀兰", "徒弟姓名": "学徒A", "传授技艺": "苏绣", "学习周期": "3年"}
     })
     assert t_resp.json()["ok"] is True
+
+
+# ---- 底本选用单 API ----
+
+def _catalog_doc(client, title="苏绣技法大全", index="DOCU-0001", doc_type="专著"):
+    resp = client.post("/api/documentation", json={
+        "values": {"文献标题": title, "文献类型": doc_type, "索引编号": index, "入库日期": "2026-01-01"}
+    })
+    doc_id = resp.json()["entry"]["id"]
+    client.post(f"/api/documentation/{doc_id}/actions", json={"action": "编目入库"})
+    return doc_id
+
+
+def test_document_candidates_api(client):
+    _catalog_doc(client, index="DOCU-0002")
+    _catalog_doc(client, index="DOCU-0001", doc_type="抄本")
+
+    response = client.get("/api/business/document-candidates?title=苏绣技法大全")
+    assert response.status_code == 200
+    candidates = response.json()
+    assert [c["索引编号"] for c in candidates] == ["DOCU-0001", "DOCU-0002"]
+    assert all(c["可选用"] for c in candidates)
+
+
+def test_selection_slip_full_flow_api(client):
+    doc_id = _catalog_doc(client)
+
+    # 登记选用单
+    resp = client.post("/api/business/selection-slips", json={
+        "values": {"文献标题": "苏绣技法大全", "索引编号": "DOCU-0001", "文献类型": "专著",
+                   "documentation_id": doc_id, "目标格式": "PDF/A", "分辨率": "600dpi"}
+    })
+    assert resp.json()["ok"] is True
+    slip = resp.json()["entry"]
+    assert slip["documentation_id"] == doc_id
+
+    # 未收到响应时先核实：尚未启动
+    status = client.get(f"/api/business/selection-slips/{slip['登记编号']}/conversion").json()
+    assert status["已启动"] is False
+
+    # 送出转换并重复请求，不创建副本
+    resp = client.post(f"/api/source_selection/{slip['id']}/actions", json={"action": "送出转换"})
+    assert resp.json()["ok"] is True
+    resp = client.post(f"/api/source_selection/{slip['id']}/actions", json={"action": "送出转换"})
+    assert resp.json()["ok"] is True
+    assert "未创建副本" in resp.json()["message"]
+
+    status = client.get(f"/api/business/selection-slips/{slip['登记编号']}/conversion").json()
+    assert status["已启动"] is True
+    archives = client.get("/api/digital_archive", params={"选用单号": slip["登记编号"]}).json()
+    assert archives["total"] == 1
+
+
+def test_correct_index_and_eligibility_api(client):
+    doc_id = _catalog_doc(client)
+    client.post("/api/business/selection-slips", json={
+        "values": {"文献标题": "苏绣技法大全", "索引编号": "DOCU-0001", "文献类型": "专著",
+                   "documentation_id": doc_id}
+    })
+
+    resp = client.post(f"/api/business/documentation/{doc_id}/correct-index",
+                       json={"new_index": "DOCU-0007"})
+    assert resp.json()["ok"] is True
+    assert "1张在途选用单" in resp.json()["message"]
+
+    resp = client.post(f"/api/business/documentation/{doc_id}/eligibility",
+                       json={"eligibility": "停用"})
+    assert resp.json()["ok"] is True
+
+    resp = client.post(f"/api/business/documentation/{doc_id}/eligibility",
+                       json={"eligibility": "借用中"})
+    assert resp.json()["ok"] is False
+
+
+def test_selection_slip_rejects_uncataloged_api(client):
+    resp = client.post("/api/documentation", json={
+        "values": {"文献标题": "苏绣技法大全", "文献类型": "专著", "索引编号": "DOCU-0001"}
+    })
+    doc_id = resp.json()["entry"]["id"]  # 草稿，未编目
+    resp = client.post("/api/business/selection-slips", json={
+        "values": {"文献标题": "苏绣技法大全", "索引编号": "DOCU-0001", "文献类型": "专著",
+                   "documentation_id": doc_id}
+    })
+    assert resp.json()["ok"] is False
+    assert "已编目" in resp.json()["message"]

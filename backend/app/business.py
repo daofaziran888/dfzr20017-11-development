@@ -55,6 +55,32 @@ def get_document_titles() -> list[str]:
             if r.get("status") == "已确认" and r.get("文献标题")]
 
 
+def find_document_candidates(title: str, doc_type: str | None = None) -> list[dict[str, Any]]:
+    """按标题检索同题文献，命中条目按各自索引编号分列，供底本选用定位。
+
+    只有已编目（已确认）的条目可被选用，其余一并列出但标记不可选。
+    """
+    title = (title or "").strip()
+    if not title:
+        return []
+    rows = [r for r in store.rows("documentation") if r.get("文献标题") == title]
+    if doc_type and doc_type.strip():
+        rows = [r for r in rows if r.get("文献类型") == doc_type.strip()]
+    rows.sort(key=lambda r: (str(r.get("索引编号", "")), int(r.get("id", 0))))
+    return [
+        {
+            "id": r.get("id"),
+            "文献标题": r.get("文献标题", ""),
+            "文献类型": r.get("文献类型", ""),
+            "索引编号": r.get("索引编号", ""),
+            "使用资格": r.get("使用资格", "可用"),
+            "编目状态": r.get("status", ""),
+            "可选用": r.get("status") == "已确认",
+        }
+        for r in rows
+    ]
+
+
 # ---- 跨模块校验规则 ----
 
 def validate_heritage_item_for_inheritor(project_name: str) -> str | None:
@@ -188,7 +214,8 @@ def aggregate_annual_data(year: str) -> dict[str, Any]:
         "heritage_item", "inheritor", "skill_record", "workshop",
         "training", "exhibition", "survey", "endangerment", "funding",
         "audit", "documentation", "restoration", "product_dev",
-        "festival", "digital_archive", "cooperation", "rights",
+        "festival", "digital_archive", "source_selection", "cooperation",
+        "rights",
     ]
     summary = {}
     total_confirmed = 0
